@@ -52,23 +52,25 @@ from .regions import RegionParser
 
 
 def _make_prefill_cb(prompt_len: int):
-    """Return a prefill callback that logs progress to stderr.
+    """Return a (callback, clear) pair for prefill progress on stderr.
 
     Skips the log for trivial prompts (< 2 tokens) so short requests
     produce no extra noise.  Overwrites a single line using \\r so the
     server log stays readable.  Shows speed and ETA.
+    The returned clear function should be called when the first generated
+    token arrives so the progress line does not sit stuck during generation.
     """
     if prompt_len < 2:
-        return None
-    last_pct = -1
+        return None, lambda: None
+    last_pct = [-1]
     start = [0.0]
     def _cb(done, total, ms):
-        nonlocal last_pct
         if start[0] == 0.0:
             start[0] = time.monotonic()
         pct = int(100.0 * done / total + 0.5)
-        if pct != last_pct:
-            last_pct = pct
+        # Always update on the final chunk so we don't get stuck at 99%.
+        if pct != last_pct[0] or done >= total:
+            last_pct[0] = pct
             elapsed = time.monotonic() - start[0]
             speed = done / elapsed if elapsed > 0 else 0
             remaining = (total - done) / speed if speed > 0 else 0
@@ -85,7 +87,10 @@ def _make_prefill_cb(prompt_len: int):
                 f"{speed:.0f} t/s{eta_str}")
             sys.stderr.flush()
         return 0
-    return _cb
+    def _clear():
+        sys.stderr.write("\r" + " " * 60 + "\r")
+        sys.stderr.flush()
+    return _cb, _clear
 
 SERVER_NAME = "waste"
 
@@ -1148,7 +1153,13 @@ class Handler(BaseHTTPRequestHandler):
                 on_delta(delta)
             return hit is not None
 
+        prefill_cb, prefill_clear = _make_prefill_cb(len(prompt.tokens))
+        first_token = [True]
+
         def on_token(token_id, piece, info):
+            if first_token[0]:
+                first_token[0] = False
+                prefill_clear()
             state["n"] += 1
             delta = parser.feed_token(token_id, piece)
             if deliver(delta, final=parser.finished):
@@ -1159,17 +1170,13 @@ class Handler(BaseHTTPRequestHandler):
                 return False
             return True
 
-        prefill = _make_prefill_cb(len(prompt.tokens))
         completed = engine.generate(
             prompt.tokens, on_token,
             temperature=opts["temperature"], top_p=opts["top_p"],
             top_k=opts["top_k"], seed=opts["seed"],
             max_tokens=opts["max_tokens"],
             stop_tokens=slot.stop_tokens or None,
-            prefill_cb=prefill)
-        if prefill is not None:
-            sys.stderr.write("\r                            \n")
-            sys.stderr.flush()
+            prefill_cb=prefill_cb)
         tail = parser.finish()
         if not state["stopped"]:
             if deliver(tail, final=True):
@@ -1335,7 +1342,13 @@ class Handler(BaseHTTPRequestHandler):
             pieces: list[str] = []
             state = {"stopped": False}
 
+            prefill_cb, prefill_clear = _make_prefill_cb(len(tokens))
+            first_token = [True]
+
             def on_token(token_id, piece, info):
+                if first_token[0]:
+                    first_token[0] = False
+                    prefill_clear()
                 pieces.append(piece)
                 for s in stops:
                     if s and s in "".join(pieces):
@@ -1343,16 +1356,12 @@ class Handler(BaseHTTPRequestHandler):
                         return False
                 return True
 
-            prefill = _make_prefill_cb(len(tokens))
             completed = engine.generate(
                 tokens, on_token, temperature=opts["temperature"],
                 top_p=opts["top_p"], top_k=opts["top_k"], seed=opts["seed"],
                 max_tokens=opts["max_tokens"],
                 stop_tokens=slot.stop_tokens or None,
-                prefill_cb=prefill)
-            if prefill is not None:
-                sys.stderr.write("\r                            \n")
-                sys.stderr.flush()
+                prefill_cb=prefill_cb)
 
         text = "".join(pieces)
         for s in stops:
