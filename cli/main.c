@@ -1232,24 +1232,37 @@ static int cmd_tokens(int argc, char **argv, int decode)
     }
     char *text = read_prompt(&o);
     if (!text || !*text) { free(text); fprintf(stderr, "nothing to read\n"); return 2; }
+    int32_t ids[MAXTOK];
+    size_t n = 0;
+    if (decode) {
+        for (char *t = strtok(text, " ,\t\r\n"); t; t = strtok(NULL, " ,\t\r\n")) {
+            uint32_t id;
+            if (parse_u32(t, &id) || id > INT32_MAX) {
+                fprintf(stderr, "invalid token id: %s\n", t);
+                free(text);
+                return 2;
+            }
+            if (n == MAXTOK) {
+                fprintf(stderr, "detokenize accepts at most %u token ids\n", (unsigned)MAXTOK);
+                free(text);
+                return 2;
+            }
+            ids[n++] = (int32_t)id;
+        }
+        if (!n) { free(text); fprintf(stderr, "no token ids\n"); return 2; }
+    }
     waste_ctx *c;
     const waste_status st = open_model(o.pos[0], &o, &c);
     if (st != WASTE_OK) { free(text); return fail("open", st); }
 
     int rc = 0;
     if (decode) {
-        int32_t ids[MAXTOK];
-        size_t n = 0;
-        for (char *t = strtok(text, " ,\t\n"); t && n < MAXTOK; t = strtok(NULL, " ,\t\n"))
-            ids[n++] = (int32_t)atoi(t);
         size_t used = 0;
         waste_status d = WASTE_OK;
         char *out = detokenize_alloc(c, ids, n, &used, &d);
         if (!out) rc = fail("detokenize", d);
         else { fwrite(out, 1, used, stdout); putchar('\n'); free(out); }
     } else {
-        int32_t ids[MAXTOK];
-        size_t n = 0;
         /* Markup mode: this command is how a chat template gets checked
          * marker by marker, so it has to show `<|sep|>` as the one token
          * it is. Prompts go through waste_tokenize instead, where the
