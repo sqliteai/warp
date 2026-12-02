@@ -75,7 +75,16 @@ def main():
                 o.close()
             print(f"layer {key}: {n_exp} experts x {rec}B -> {len(dirs)} shards")
         else:
-            fhs = [open(os.path.join(d, os.path.basename(fn)), "rb") for d in dirs]
+            paths = [os.path.join(d, os.path.basename(fn)) for d in dirs]
+            for i, path in enumerate(paths):
+                # Round-robin assigns the extra records to the first shards.
+                count = (n_exp + len(paths) - 1 - i) // len(paths)
+                expected_bytes = count * rec
+                size = os.path.getsize(path)
+                if size != expected_bytes:
+                    sys.exit(f"MISMATCH layer {key} shard {path}: "
+                             f"size {size} bytes, expected {expected_bytes}")
+            fhs = [open(path, "rb") for path in paths]
             with open(src, "rb") as f:
                 for e in range(n_exp):
                     want = f.read(rec)

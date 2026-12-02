@@ -733,6 +733,47 @@ else
 fi
 
 # ----------------------------------------------------------------- e2e ----
+# A striped bank must contain exactly its assigned records. A valid
+# prefix followed by old bytes used to pass the converter-side check.
+if [ -z "$PY_MISS" ]; then
+    if python3 - <<'SHARDPY'
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+with tempfile.TemporaryDirectory() as directory:
+    root = Path(directory)
+    container = root / "fixture.waste"
+    container.mkdir()
+    filename = "experts-L1.bin"
+    check = [sys.executable, 'tools/split_banks.py', str(container),
+             '--dirs', f'{root}/a,{root}/b', '--mode']
+    (container / "manifest.json").write_text(json.dumps({
+        "layers": {"1": {"file": filename, "experts": 3}}
+    }))
+    (container / filename).write_bytes(b"aaaabbbbcccc")
+    subprocess.run(check + ['split'], check=True)
+    subprocess.run(check + ['verify'], check=True)
+    shard = root / "b" / filename
+    assert shard.read_bytes() == b"bbbb"
+    shard.write_bytes(b"bbbbOLD!")
+    result = subprocess.run(check + ['verify'], capture_output=True, text=True)
+    assert result.returncode != 0, result.stdout
+    assert "size" in result.stderr and str(shard) in result.stderr, result.stderr
+    shard.write_bytes(b"bb")
+    result = subprocess.run(check + ['verify'], capture_output=True, text=True)
+    assert result.returncode != 0, result.stdout
+    assert "size" in result.stderr and str(shard) in result.stderr, result.stderr
+SHARDPY
+    then ok "split_banks.py verifies the exact length of each stripe"
+    else no "split_banks.py accepted an incorrect stripe length"
+    fi
+else
+    sk "exact stripe length verification" "$PY_MISS"
+fi
+
 head_ "engine"
 
 if [ -d "$MODEL" ]; then
