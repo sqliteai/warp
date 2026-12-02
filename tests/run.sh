@@ -2523,6 +2523,28 @@ else
     sk "escaped specials.json resolves" "${PY_MISS:-could not build a tokenizer container}"
 fi
 
+# Detokenize must not substitute token 0 for a typo or silently keep
+# only the beginning of an overlong input read from a file.
+if [ -d "$TMP/esc.waste" ] && [ -z "$PY_MISS" ]; then
+    if python3 - "$TMP/esc.waste" <<'IDSPY'
+import subprocess, sys
+model = sys.argv[1]
+for text in ("instrument", "4x", "-1", "2147483648", ", ,", "0 " * 8193):
+    result = subprocess.run(["./waste", "detokenize", model, "-"],
+                            input=text, text=True, capture_output=True)
+    if result.returncode != 2 or result.stdout:
+        sys.exit(f"detokenize accepted invalid input: {text[:30]!r}")
+ids = subprocess.check_output(["./waste", "tokenize", model, "ab"], text=True).split()
+result = subprocess.check_output(["./waste", "detokenize", model, ", ".join(ids)], text=True)
+sys.exit(0 if result == "ab\n" else 1)
+IDSPY
+    then ok "waste detokenize rejects malformed IDs and preserves a real round trip"
+    else no "waste detokenize did not validate token IDs"
+    fi
+else
+    sk "waste detokenize validates IDs" "${PY_MISS:-needs a synthetic tokenizer container}"
+fi
+
 # `grep -q identical` used to be the whole test here, and "22914/24021
 # identical" contains that word. It passed for as long as the character
 # classes in tokenizer.c were wrong, which was every release. Read the
