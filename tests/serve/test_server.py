@@ -271,6 +271,25 @@ class TestChatCompletions(ServerTestCase):
         self.chat(max_completion_tokens=7)
         self.assertEqual(self.engine.calls[-1]["max_tokens"], 7)
 
+    def test_null_modern_token_limit_keeps_the_legacy_cap(self):
+        self.engine.reply = reply_plain("the long answer " * 10)
+        for path in ("/v1/chat/completions", "/v1/completions"):
+            with self.subTest(path=path):
+                status, body = self.post(path, {
+                    "messages": [{"role": "user", "content": "hi"}],
+                    "prompt": "hi",
+                    "max_completion_tokens": None,
+                    "max_tokens": 2,
+                })
+                self.assertEqual(status, 200)
+                self.assertEqual(self.engine.calls[-1]["max_tokens"], 2)
+                self.assertEqual(body["usage"]["completion_tokens"], 2)
+
+    def test_invalid_modern_token_limit_names_that_field(self):
+        status, body = self.chat(max_completion_tokens=0, max_tokens=2)
+        self.assertEqual(status, 400)
+        self.assertEqual(body["error"]["param"], "max_completion_tokens")
+
     def test_every_request_starts_from_clean_state(self):
         """HTTP turns are not a conversation.
 
