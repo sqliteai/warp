@@ -371,6 +371,25 @@ class TestStreaming(ServerTestCase):
         self.assertEqual(len(usages), 1)
         self.assertGreater(usages[0]["total_tokens"], 0)
 
+    def test_invalid_stream_usage_options_are_refused_before_generation(self):
+        for options, parameter in (
+            ("include_usage", "stream_options"),
+            ({"include_usage": "false"}, "stream_options.include_usage"),
+            ({"include_usage": 1}, "stream_options.include_usage"),
+        ):
+            with self.subTest(options=options):
+                status, body = self.chat(stream=True, stream_options=options)
+                self.assertEqual(status, 400)
+                self.assertEqual(body["error"]["param"], parameter)
+        self.assertEqual(self.engine.calls, [])
+
+    def test_explicit_false_or_null_stream_usage_does_not_emit_usage(self):
+        for value in (False, None):
+            with self.subTest(value=value):
+                events = self.stream(stream_options={"include_usage": value})
+                self.assertFalse([event for event in events[:-1]
+                                  if isinstance(event, dict) and "usage" in event])
+
     def test_stream_omits_usage_by_default(self):
         self.engine.reply = reply_plain("hi")
         events = self.stream()
