@@ -543,6 +543,38 @@ class TestEngineErrors(ServerTestCase):
         self.assertEqual(status, 500)
         self.assertEqual(body["error"]["type"], "engine_error")
 
+    def test_failed_generation_ends_the_sse_response_with_an_error(self):
+        self.engine.reply = reply_plain("partial reply")
+        generate = self.engine.generate
+
+        def fail_after_tokens(*args, **kwargs):
+            generate(*args, **kwargs)
+            raise EngineError("generate", WASTE_E_IO)
+
+        self.engine.generate = fail_after_tokens
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        self.addCleanup(conn.close)
+        conn.connect()
+        original_socket = conn.sock
+        conn.request("POST", "/v1/chat/completions", json.dumps({
+            "messages": [{"role": "user", "content": "hi"}],
+            "stream": True,
+        }), headers={"Content-Type": "application/json"})
+        response = conn.getresponse()
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.getheader("Content-Type"), "text/event-stream")
+        data = response.read().decode().splitlines()
+        self.assertNotIn("data: [DONE]", data)
+        frames = [json.loads(line[6:]) for line in data if line.startswith("data: ")]
+        self.assertTrue(any("choices" in frame for frame in frames[:-1]))
+        self.assertEqual(frames[-1]["error"]["type"], "engine_error")
+
+        self.assertIs(conn.sock, original_socket)
+        conn.request("GET", "/v1/models")
+        response = conn.getresponse()
+        self.assertEqual(response.status, 200)
+        self.assertEqual(json.loads(response.read())["data"][0]["id"], "test-model")
+
     def test_server_still_works_after_an_engine_error(self):
         self.engine.fail_with = EngineError("generate", WASTE_E_IO)
         self.chat()

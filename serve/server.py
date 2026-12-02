@@ -1205,48 +1205,50 @@ class Handler(BaseHTTPRequestHandler):
                 raise Cancelled()
 
         try:
-            n, hit_limit, stopped = self._run(slot, prompt, opts, stops,
-                                              parser, on_delta)
-        except Cancelled:
-            # The client is gone. Nothing left to write to.
-            return
-
-        try:
-            if not sent_role:
-                write(api.chunk(request_id, created, model,
-                                {"role": "assistant", "content": ""}))
-            for i, call in enumerate(parser.tool_calls):
-                if i not in named:
+            try:
+                n, hit_limit, stopped = self._run(slot, prompt, opts, stops,
+                                                  parser, on_delta)
+                if not sent_role:
+                    write(api.chunk(request_id, created, model,
+                                    {"role": "assistant", "content": ""}))
+                for i, call in enumerate(parser.tool_calls):
+                    if i not in named:
+                        write(api.chunk(request_id, created, model, {
+                            "tool_calls": [{
+                                "index": i, "id": call.id or f"call_{i + 1}",
+                                "type": "function",
+                                "function": {"name": call.name, "arguments": ""},
+                            }]}))
                     write(api.chunk(request_id, created, model, {
                         "tool_calls": [{
-                            "index": i, "id": call.id or f"call_{i + 1}",
-                            "type": "function",
-                            "function": {"name": call.name, "arguments": ""},
+                            "index": i,
+                            "function": {"arguments": call.arguments_json()},
                         }]}))
-                write(api.chunk(request_id, created, model, {
-                    "tool_calls": [{
-                        "index": i,
-                        "function": {"arguments": call.arguments_json()},
-                    }]}))
 
-            reason = api.finish_reason(parser, hit_limit=hit_limit,
-                                       stopped=stopped)
-            write(api.chunk(request_id, created, model, {}, reason))
+                reason = api.finish_reason(parser, hit_limit=hit_limit,
+                                           stopped=stopped)
+                write(api.chunk(request_id, created, model, {}, reason))
 
-            opts_in = body.get("stream_options") or {}
-            if isinstance(opts_in, dict) and opts_in.get("include_usage"):
-                usage = api.usage_block(len(prompt.tokens), n)
+                opts_in = body.get("stream_options") or {}
+                if isinstance(opts_in, dict) and opts_in.get("include_usage"):
+                    usage = api.usage_block(len(prompt.tokens), n)
+                    write({"id": request_id, "object": "chat.completion.chunk",
+                           "created": created, "model": model, "choices": [],
+                           "usage": usage})
                 write({"id": request_id, "object": "chat.completion.chunk",
                        "created": created, "model": model, "choices": [],
-                       "usage": usage})
-            write({"id": request_id, "object": "chat.completion.chunk",
-                   "created": created, "model": model, "choices": [],
-                   "waste": api.engine_extra(slot.engine.stats(),
-                                             ms=(time.time() - t0) * 1000)})
-            write("[DONE]")
+                       "waste": api.engine_extra(slot.engine.stats(),
+                                                 ms=(time.time() - t0) * 1000)})
+                write("[DONE]")
+            except EngineError as e:
+                # The status line has already gone out. Deliver the error
+                # as SSE and end the chunked body on this same response.
+                write(api.APIError(str(e), status=500,
+                                   type="engine_error").to_json())
             self.wfile.write(b"0\r\n\r\n")
             self.wfile.flush()
-        except (BrokenPipeError, ConnectionResetError):
+        except (Cancelled, BrokenPipeError, ConnectionResetError):
+            # The client left; there is no stream to finish.
             return
 
     # ---- raw completions ------------------------------------------------
