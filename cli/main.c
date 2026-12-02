@@ -859,7 +859,7 @@ static int run_segs(waste_ctx *c, const opts *o, const seg *segs, int ns,
     st = waste_generate(c, ids, n, &p, on_token, &s);
     if (!o->quiet && s.pend_n) fwrite(s.pend, 1, s.pend_n, stdout);
     free(s.pend);
-    printf("\n");
+    if (!o->quiet || !o->json) putchar('\n');
     if (s.oom) return fail("stop matcher", WASTE_E_OOM);
     if (st != WASTE_OK && st != WASTE_E_CANCELLED) return fail_ctx("generate", st, c);
     /* A generation that ran out of context or tokens returns OK — the tokens it
@@ -1144,16 +1144,19 @@ static int cmd_bench(int argc, char **argv)
     const waste_status st = open_model(o.pos[0], &o, &c);
     if (st != WASTE_OK) return fail("open", st);
 
-    waste_memplan used;
-    waste_memory_used(c, &used);
-    char cb[32];
-    human(used.min_expert_cache, cb, 32);
-    printf("%s\n  expert cache %s, %u tokens\n\n", waste_build_info(), cb, o.max_tokens);
+    if (!o.json) {
+        waste_memplan used;
+        waste_memory_used(c, &used);
+        char cb[32];
+        human(used.min_expert_cache, cb, 32);
+        printf("%s\n  expert cache %s, %u tokens\n\n", waste_build_info(), cb, o.max_tokens);
+    }
 
     opts q = o;
     q.quiet = 1;
-    run_prompt(c, &q, "Write a C function that parses a JSON array of integers "
-                      "and explain its edge cases.", 0);
+    const int rc = run_prompt(c, &q, "Write a C function that parses a JSON array of integers "
+                                    "and explain its edge cases.", 0);
+    if (rc) { waste_close(c); return rc; }
 
     waste_stats s;
     waste_get_stats(c, &s);
