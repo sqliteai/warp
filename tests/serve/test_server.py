@@ -493,6 +493,16 @@ class TestValidation(ServerTestCase):
         self.assertEqual(status, 400)
         self.assertEqual(body["error"]["param"], "temperature")
 
+    def test_top_k_above_native_integer_range_is_a_client_error(self):
+        status, body = self.chat(top_k=1 << 31)
+        self.assertEqual(status, 400)
+        self.assertEqual(body["error"]["param"], "top_k")
+        self.assertEqual(self.engine.calls, [])
+
+        status, _ = self.chat(top_k=(1 << 31) - 1)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.engine.calls[-1]["top_k"], (1 << 31) - 1)
+
     def test_negative_max_tokens(self):
         status, body = self.chat(max_tokens=0)
         self.assertEqual(status, 400)
