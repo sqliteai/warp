@@ -536,6 +536,33 @@ class TestValidation(ServerTestCase):
             pass          # refused before the body was sent, also fine
 
 
+class TestPromptContextLimit(ServerTestCase):
+    engine_kwargs = {"ctx_max": 64}
+
+    def test_full_context_is_a_client_error_before_generation(self):
+        prompt = "x" * 64
+        for path, body, expected_param in (
+            ("/v1/completions", {"prompt": prompt}, "prompt"),
+            ("/v1/chat/completions", {
+                "messages": [{"role": "user", "content": prompt}],
+                "stream": True,
+            }, "messages"),
+        ):
+            with self.subTest(path=path):
+                status, response = self.post(path, body)
+                self.assertEqual(status, 400)
+                self.assertEqual(response["error"]["param"], expected_param)
+                self.assertIn("64", response["error"]["message"])
+        self.assertEqual(self.engine.calls, [])
+
+    def test_one_position_of_headroom_can_still_generate_one_token(self):
+        self.engine.reply = "long answer"
+        status, response = self.post("/v1/completions", {"prompt": "x" * 63})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.engine.calls[-1]["max_tokens"], 1)
+        self.assertEqual(response["choices"][0]["text"], "l")
+
+
 class TestEngineErrors(ServerTestCase):
     def test_engine_failure_is_a_500_not_a_hang(self):
         self.engine.fail_with = EngineError("generate", WASTE_E_IO)

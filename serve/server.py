@@ -1058,7 +1058,7 @@ class Handler(BaseHTTPRequestHandler):
             opts = api.generation_options(
                 body, default_max_tokens=srv.default_max_tokens,
                 ctx_max=slot.model_info.get("ctx_max", 0),
-                prompt_len=len(prompt.tokens))
+                prompt_len=len(prompt.tokens), prompt_field="messages")
             stops = api.stop_strings(body)
 
             request_id = api.new_id("chatcmpl")
@@ -1287,7 +1287,7 @@ class Handler(BaseHTTPRequestHandler):
             opts = api.generation_options(
                 body, default_max_tokens=srv.default_max_tokens,
                 ctx_max=slot.model_info.get("ctx_max", 0),
-                prompt_len=len(tokens))
+                prompt_len=len(tokens), prompt_field="prompt")
             stops = api.stop_strings(body)
 
             pieces: list[str] = []
