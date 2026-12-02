@@ -271,7 +271,7 @@ transcribed in this repo. That is what is left of
 | `GET /v1/models`, `GET /v1/models/{id}` | the registry: `loaded` is residency — with `--keep-previous`, a model the server has swapped away from answers `loaded: true` too. The model being served is listed first and is the only entry with its real shape under a `waste` key |
 | `POST /v1/models/load` | swap models; see "Swapping models" below |
 | `POST /v1/chat/completions` | streaming and not, tools, images |
-| `POST /v1/completions` | raw continuation, no chat template |
+| `POST /v1/completions` | raw continuation, single JSON response, no chat template |
 
 Supported request fields: `messages`, `tools`, `tool_choice`,
 `response_format`, `temperature`, `top_p`, `top_k`, `seed`, `max_tokens` /

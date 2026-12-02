@@ -644,6 +644,19 @@ class TestCompletions(ServerTestCase):
         self.assertEqual(body["object"], "text_completion")
         self.assertEqual(body["choices"][0]["text"], "continued text")
 
+    def test_raw_completion_does_not_claim_to_stream(self):
+        for stream in (True, "false", 1):
+            with self.subTest(stream=stream):
+                status, body = self.post("/v1/completions",
+                                         {"prompt": "hi", "stream": stream})
+                self.assertEqual(status, 400)
+                self.assertEqual(body["error"]["param"], "stream")
+        self.assertEqual(self.engine.calls, [])
+        for stream in (False, None):
+            with self.subTest(stream=stream):
+                self.assertEqual(self.post("/v1/completions",
+                                           {"prompt": "hi", "stream": stream})[0], 200)
+
     def test_completion_needs_a_prompt(self):
         status, _ = self.post("/v1/completions", {"model": "test-model"})
         self.assertEqual(status, 400)

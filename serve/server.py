@@ -1268,6 +1268,13 @@ class Handler(BaseHTTPRequestHandler):
         self._log_model_from(body)      # before check_model_request: a 404 or
         # 409 line should still name the model that was refused
         srv.check_model_request(body)
+        stream = body.get("stream")
+        if stream is not None and not isinstance(stream, bool):
+            raise api.APIError("'stream' must be a boolean", param="stream")
+        if stream:
+            raise api.APIError(
+                "raw completions return JSON; use /v1/chat/completions "
+                "for streaming", param="stream")
         prompt_text = body.get("prompt")
         if isinstance(prompt_text, list):
             if len(prompt_text) != 1 or not isinstance(prompt_text[0], str):
