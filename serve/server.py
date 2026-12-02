@@ -1291,14 +1291,18 @@ class Handler(BaseHTTPRequestHandler):
             stops = api.stop_strings(body)
 
             pieces: list[str] = []
-            state = {"stopped": False}
+            keep = max((len(stop) for stop in stops if stop), default=1) - 1
+            state = {"tail": ""}
 
             def on_token(token_id, piece, info):
                 pieces.append(piece)
-                for s in stops:
-                    if s and s in "".join(pieces):
-                        state["stopped"] = True
+                if stops:
+                    # A new match can start only in this piece or in the
+                    # last longest-stop-length minus one characters.
+                    window = state["tail"] + piece
+                    if any(stop and stop in window for stop in stops):
                         return False
+                    state["tail"] = window[-keep:] if keep else ""
                 return True
 
             completed = engine.generate(

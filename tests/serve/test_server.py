@@ -648,6 +648,17 @@ class TestCompletions(ServerTestCase):
         status, _ = self.post("/v1/completions", {"model": "test-model"})
         self.assertEqual(status, 400)
 
+    def test_stop_string_crosses_token_pieces_in_raw_completion(self):
+        self.engine.reply = "keep café漢 drop this"
+        status, body = self.post("/v1/completions", {
+            "prompt": "hi", "stop": ["unused", "fé漢", ""],
+        })
+        self.assertEqual(status, 200)
+        choice = body["choices"][0]
+        self.assertEqual(choice["text"], "keep ca")
+        self.assertEqual(choice["finish_reason"], "stop")
+        self.assertEqual(body["usage"]["completion_tokens"], len("keep café漢"))
+
     def test_completion_prompt_is_plain_text(self):
         """No chat template, and no control tokens from the prompt either."""
         self.engine.reply = "x"
