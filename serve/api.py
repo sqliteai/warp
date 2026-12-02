@@ -467,12 +467,14 @@ def generation_options(body: dict, *, default_max_tokens: int,
                            param="top_k")
 
     # max_completion_tokens is the current spelling; max_tokens the old one.
-    limit = body.get("max_completion_tokens", body.get("max_tokens"))
+    limit_key = ("max_completion_tokens" if body.get("max_completion_tokens")
+                 is not None else "max_tokens")
+    limit = body.get(limit_key)
     if limit is None:
         limit = default_max_tokens
     elif isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
-        raise APIError("'max_tokens' must be a positive integer",
-                       param="max_tokens")
+        raise APIError(f"'{limit_key}' must be a positive integer",
+                       param=limit_key)
     if ctx_max:
         room = max(1, ctx_max - prompt_len)
         limit = min(limit, room)
