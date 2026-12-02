@@ -452,7 +452,7 @@ def build_prompt(engine: Engine, body: dict, *, default_thinking: bool,
 
 
 def generation_options(body: dict, *, default_max_tokens: int,
-                       ctx_max: int, prompt_len: int) -> dict:
+                       ctx_max: int, prompt_len: int, prompt_field: str) -> dict:
     """OpenAI sampling fields, mapped onto waste_gen_params."""
     if body.get("n") not in (None, 1):
         raise APIError("'n' must be 1: this engine generates one completion "
@@ -474,7 +474,13 @@ def generation_options(body: dict, *, default_max_tokens: int,
         raise APIError("'max_tokens' must be a positive integer",
                        param="max_tokens")
     if ctx_max:
-        room = max(1, ctx_max - prompt_len)
+        room = ctx_max - prompt_len
+        # waste_generate reserves one position for the first new token.
+        if room <= 0:
+            raise APIError(
+                f"prompt uses {prompt_len} tokens in a {ctx_max}-token context; "
+                "leave room for at least one generated token",
+                param=prompt_field, code="context_length_exceeded")
         limit = min(limit, room)
 
     seed = body.get("seed")
