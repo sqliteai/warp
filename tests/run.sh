@@ -2468,6 +2468,27 @@ else
     sk "prompt text cannot forge control tokens" "needs a container with specials.json"
 fi
 
+# bench --json is used as a machine-readable record. Use a synthetic
+# tokenizer container and test success and a context too small to prefill.
+BM="$TMP/bench-json.waste"
+if [ -z "$PY_MISS" ] && python3 tools/make_test_container.py --tokenizer "$BM" >/dev/null 2>&1; then
+    if WASTE_PRELOAD=0 ./waste bench "$BM" --ctx 256 -n 2 --json >"$TMP/bench.json" 2>"$TMP/bench.err" &&
+       python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d["tokens"] == 2 else 1)' "$TMP/bench.json"; then
+        ok "waste bench --json emits only a benchmark record"
+    else
+        no "waste bench --json did not produce a benchmark record"
+    fi
+    if WASTE_PRELOAD=0 ./waste bench "$BM" --ctx 1 -n 2 --json >"$TMP/bench.json" 2>"$TMP/bench.err"; then
+        no "waste bench reported success after generation failed"
+    elif [ -s "$TMP/bench.json" ]; then
+        no "waste bench emitted a benchmark record after generation failed"
+    else
+        ok "waste bench propagates generation failure without a record"
+    fi
+else
+    sk "waste bench JSON and error status" "${PY_MISS:-could not build a tokenizer container}"
+fi
+
 # The same file, written the way Python writes it. json.dump escapes
 # non-ASCII by default, so DeepSeek-V4.1's full-width-bar control tokens
 # arrived in a container as "<\\uff5cUser\\uff5c>" — and load_specials
