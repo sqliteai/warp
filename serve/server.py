@@ -1288,23 +1288,21 @@ class Handler(BaseHTTPRequestHandler):
                 body, default_max_tokens=srv.default_max_tokens,
                 ctx_max=slot.model_info.get("ctx_max", 0),
                 prompt_len=len(tokens))
-            stops = [stop for stop in api.stop_strings(body) if stop]
-            keep = max(map(len, stops), default=1) - 1
-            tail = ""
+            stops = api.stop_strings(body)
 
             pieces: list[str] = []
+            keep = max((len(stop) for stop in stops if stop), default=1) - 1
+            state = {"tail": ""}
 
             def on_token(token_id, piece, info):
-                nonlocal tail
                 pieces.append(piece)
                 if stops:
-                    # A match that first appears on this token can only
-                    # start within the previous longest-stop-length − 1
-                    # characters, or somewhere in this piece.
-                    window = tail + piece
-                    if any(stop in window for stop in stops):
+                    # A new match can start only in this piece or in the
+                    # last longest-stop-length minus one characters.
+                    window = state["tail"] + piece
+                    if any(stop and stop in window for stop in stops):
                         return False
-                    tail = window[-keep:] if keep else ""
+                    state["tail"] = window[-keep:] if keep else ""
                 return True
 
             completed = engine.generate(
