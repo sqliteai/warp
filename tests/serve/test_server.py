@@ -446,6 +446,14 @@ class TestValidation(ServerTestCase):
         self.assertEqual(status, 400)
         self.assertIn("role", body["error"]["param"])
 
+    def test_non_string_message_role_has_a_field_specific_error(self):
+        for role in (["user"], {"name": "user"}, 1, None):
+            with self.subTest(role=role):
+                status, body = self.chat(messages=[{"role": role, "content": "hi"}])
+                self.assertEqual(status, 400)
+                self.assertEqual(body["error"]["param"], "messages[0].role")
+        self.assertEqual(self.engine.calls, [])
+
     def test_non_string_message_content_is_a_400(self):
         status, body = self.chat(messages=[{"role": "user", "content": 1}])
         self.assertEqual(status, 400)

@@ -101,7 +101,7 @@ def validate_messages(messages: Any) -> list[dict]:
             raise APIError(f"messages[{i}] must be an object",
                            param=f"messages[{i}]")
         role = m.get("role")
-        if role not in roles:
+        if not isinstance(role, str) or role not in roles:
             raise APIError(
                 f"messages[{i}].role must be one of {sorted(roles)}",
                 param=f"messages[{i}].role")
