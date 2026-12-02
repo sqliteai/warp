@@ -1025,6 +1025,7 @@ class Handler(BaseHTTPRequestHandler):
         stream = body.get("stream", False)
         if not isinstance(stream, bool):
             raise api.APIError("'stream' must be a boolean", param="stream")
+        api.validate_stream_options(body)
 
         # The lock spans prompt building *and* generation, not just the
         # generation, for two reasons that both showed up as real defects:

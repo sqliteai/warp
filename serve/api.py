@@ -489,6 +489,18 @@ def generation_options(body: dict, *, default_max_tokens: int,
             "max_tokens": int(limit)}
 
 
+def validate_stream_options(body: dict) -> None:
+    options = body.get("stream_options")
+    if options is None:
+        return
+    if not isinstance(options, dict):
+        raise APIError("'stream_options' must be an object", param="stream_options")
+    include_usage = options.get("include_usage")
+    if include_usage is not None and not isinstance(include_usage, bool):
+        raise APIError("'stream_options.include_usage' must be a boolean",
+                       param="stream_options.include_usage")
+
+
 def stop_strings(body: dict) -> list[str]:
     stop = body.get("stop")
     if stop is None:
