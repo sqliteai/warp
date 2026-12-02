@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from . import chatfmt, dsml, glmtools, kimitools, xtml
-from .engine import Engine
+from .engine import MAX_TOP_K, Engine
 from .regions import RegionParser
 
 
@@ -462,8 +462,9 @@ def generation_options(body: dict, *, default_max_tokens: int,
     top_p = _number(body, "top_p", None, 0.0, 1.0)
     top_k = body.get("top_k")
     if top_k is not None:
-        if isinstance(top_k, bool) or not isinstance(top_k, int) or top_k < 0:
-            raise APIError("'top_k' must be a non-negative integer",
+        if (isinstance(top_k, bool) or not isinstance(top_k, int)
+                or not 0 <= top_k <= MAX_TOP_K):
+            raise APIError(f"'top_k' must be an integer in [0, {MAX_TOP_K}]",
                            param="top_k")
 
     # max_completion_tokens is the current spelling; max_tokens the old one.

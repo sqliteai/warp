@@ -52,6 +52,10 @@ WASTE_E_BUSY = -8
 CACHE_LFRU, CACHE_LRU = 0, 1
 
 
+# The top_k member of waste_gen_params is a signed 32-bit integer.
+MAX_TOP_K = (1 << 31) - 1
+
+
 class EngineError(RuntimeError):
     """A non-OK waste_status, with the engine's own name for it."""
 
@@ -696,7 +700,7 @@ class Engine:
         if seed is not None:
             seed = _bounded_int("seed", seed, 0, (1 << 64) - 1)
         if top_k is not None:
-            top_k = _bounded_int("top_k", top_k, 0, (1 << 31) - 1)
+            top_k = _bounded_int("top_k", top_k, 0, MAX_TOP_K)
 
         params = GenParams()
         self.lib.waste_gen_params_init(C.byref(params))
