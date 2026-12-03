@@ -35,6 +35,7 @@ hour.
 from __future__ import annotations
 
 import json
+import re
 import socket
 import sys
 import tempfile
@@ -1082,20 +1083,63 @@ class Handler(BaseHTTPRequestHandler):
         engine = slot.engine
         stops = [s for s in stops if s]
         state = {"n": 0, "stopped": False, "content_sent": 0}
+        # Chars at the front of parser.content already verified hit-free.
+        # A new hit must start within (max stop length - 1) chars of the
+        # previously scanned end, so each send rescans a bounded window
+        # instead of the whole reply: O(stop length) per token instead of
+        # O(content length). If content ever shrinks below the scanned
+        # mark, fall back to a full rescan.
+        scanned = [0]
+        # Single-pass multi-stop scan: instead of one str.find per stop
+        # per send, compile all stops into one alternation and run a
+        # single Pattern.search over the bounded window. The leftmost
+        # alternation match equals min() over the per-stop first
+        # occurrences at-or-after the scan start, so the semantics of
+        # stop_at() are unchanged.
+        maxlen = max((len(s) for s in stops), default=1)
+        rx_stops = (
+            re.compile("|".join(re.escape(s) for s in stops)) if stops else None
+        )
 
         def stop_at(text):
-            hits = [p for s in stops if (p := text.find(s)) >= 0]
-            return min(hits) if hits else None
+            if rx_stops is None:
+                return None
+            start = scanned[0] - (maxlen - 1)
+            if start < 0 or len(text) < scanned[0]:
+                start = 0
+            m = rx_stops.search(text, start)
+            if m:
+                return m.start()
+            scanned[0] = len(text)
+            return None
+
+        # Single-pass safe-emit withhold: replace the per-stop, per-prefix
+        # endswith() cascade -- O(stops x stop length) iterations per send --
+        # with one anchored regex match. The withhold length is the longest
+        # suffix of content that is a proper prefix of any stop, and text
+        # ends with s[:n] iff reversed text starts with reversed s[:n].
+        # Compile all reversed proper prefixes once per request, longest
+        # alternative first (regex alternation is ordered: the first match
+        # at position 0 is the longest), and per send run one anchored
+        # match over the last maxpre chars reversed. Semantics are
+        # unchanged: withhold = max over stops of the longest proper-prefix
+        # suffix match.
+        _maxpre = max((len(s) - 1 for s in stops), default=0)
+        if _maxpre:
+            _pres = {s[:n][::-1] for s in stops for n in range(1, len(s))}
+            _rx_pre = re.compile("|".join(
+                re.escape(p) for p in
+                sorted(_pres, key=len, reverse=True)))
+        else:
+            _rx_pre = None
 
         def safe_content_end(text):
             """Exclude a suffix that may become a stop on the next token."""
             end = len(text)
-            for s in stops:
-                limit = min(len(s) - 1, len(text))
-                for n in range(limit, 0, -1):
-                    if text.endswith(s[:n]):
-                        end = min(end, len(text) - n)
-                        break
+            if _rx_pre is not None:
+                m = _rx_pre.match(text[:-(_maxpre + 1):-1])
+                if m:
+                    end = len(text) - len(m.group(0))
             return end
 
         def deliver(delta, *, final=False):
