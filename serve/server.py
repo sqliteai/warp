@@ -63,28 +63,31 @@ def _make_prefill_cb(prompt_len: int):
     if prompt_len < 2:
         return None, lambda: None
     last_pct = [-1]
-    start = [0.0]
+    engine_ms = [0]
     def _cb(done, total, ms):
-        if start[0] == 0.0:
-            start[0] = time.monotonic()
+        if ms and ms > 0:
+            engine_ms[0] += ms
         pct = int(100.0 * done / total + 0.5)
         # Always update on the final chunk so we don't get stuck at 99%.
         if pct != last_pct[0] or done >= total:
             last_pct[0] = pct
-            elapsed = time.monotonic() - start[0]
-            speed = done / elapsed if elapsed > 0 else 0
-            remaining = (total - done) / speed if speed > 0 else 0
-            if remaining >= 3600:
-                eta_str = f"  ETA {remaining / 3600:.1f}h"
-            elif remaining >= 60:
-                eta_str = f"  ETA {remaining / 60:.1f}m"
-            elif remaining >= 1:
-                eta_str = f"  ETA {remaining:.0f}s"
-            else:
-                eta_str = ""
+            secs = engine_ms[0] / 1000.0
+            speed_eta = ""
+            if secs > 0:
+                speed = done / secs
+                remaining = (total - done) / speed if speed > 0 else 0
+                if remaining >= 3600:
+                    eta_str = f"  ETA {remaining / 3600:.1f}h"
+                elif remaining >= 60:
+                    eta_str = f"  ETA {remaining / 60:.1f}m"
+                elif remaining >= 1:
+                    eta_str = f"  ETA {remaining:.0f}s"
+                else:
+                    eta_str = ""
+                speed_eta = f"  {speed:.0f} t/s{eta_str}"
             sys.stderr.write(
-                f"\rPrefilling {pct:3d}%  {done}/{total} tokens  "
-                f"{speed:.0f} t/s{eta_str}")
+                f"\rPrefilling {pct:3d}%  {done}/{total} tokens"
+                f"{speed_eta}")
             sys.stderr.flush()
         return 0
     def _clear():
