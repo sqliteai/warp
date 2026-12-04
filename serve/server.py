@@ -50,6 +50,51 @@ from .engine import (Cancelled, Engine, EngineError, plan_memory,
                      usable_ram)
 from .regions import RegionParser
 
+
+def _make_prefill_cb(prompt_len: int):
+    """Return a (callback, clear) pair for prefill progress on stderr.
+
+    Skips the log for trivial prompts (< 2 tokens) so short requests
+    produce no extra noise.  Overwrites a single line using \\r so the
+    server log stays readable.  Shows speed and ETA.
+    The returned clear function should be called when the first generated
+    token arrives so the progress line does not sit stuck during generation.
+    """
+    if prompt_len < 2:
+        return None, lambda: None
+    last_pct = [-1]
+    engine_ms = [0]
+    def _cb(done, total, ms):
+        if ms and ms > 0:
+            engine_ms[0] += ms
+        pct = int(100.0 * done / total + 0.5)
+        # Always update on the final chunk so we don't get stuck at 99%.
+        if pct != last_pct[0] or done >= total:
+            last_pct[0] = pct
+            secs = engine_ms[0] / 1000.0
+            speed_eta = ""
+            if secs > 0:
+                speed = done / secs
+                remaining = (total - done) / speed if speed > 0 else 0
+                if remaining >= 3600:
+                    eta_str = f"  ETA {remaining / 3600:.1f}h"
+                elif remaining >= 60:
+                    eta_str = f"  ETA {remaining / 60:.1f}m"
+                elif remaining >= 1:
+                    eta_str = f"  ETA {remaining:.0f}s"
+                else:
+                    eta_str = ""
+                speed_eta = f"  {speed:.0f} t/s{eta_str}"
+            sys.stderr.write(
+                f"\rPrefilling {pct:3d}%  {done}/{total} tokens"
+                f"{speed_eta}")
+            sys.stderr.flush()
+        return 0
+    def _clear():
+        sys.stderr.write("\r" + " " * 60 + "\r")
+        sys.stderr.flush()
+    return _cb, _clear
+
 SERVER_NAME = "waste"
 
 # A body larger than this is refused before it is read into memory. A chat
@@ -1111,7 +1156,13 @@ class Handler(BaseHTTPRequestHandler):
                 on_delta(delta)
             return hit is not None
 
+        prefill_cb, prefill_clear = _make_prefill_cb(len(prompt.tokens))
+        first_token = [True]
+
         def on_token(token_id, piece, info):
+            if first_token[0]:
+                first_token[0] = False
+                prefill_clear()
             state["n"] += 1
             delta = parser.feed_token(token_id, piece)
             if deliver(delta, final=parser.finished):
@@ -1127,7 +1178,8 @@ class Handler(BaseHTTPRequestHandler):
             temperature=opts["temperature"], top_p=opts["top_p"],
             top_k=opts["top_k"], seed=opts["seed"],
             max_tokens=opts["max_tokens"],
-            stop_tokens=slot.stop_tokens or None)
+            stop_tokens=slot.stop_tokens or None,
+            prefill_cb=prefill_cb)
         tail = parser.finish()
         if not state["stopped"]:
             if deliver(tail, final=True):
@@ -1293,7 +1345,13 @@ class Handler(BaseHTTPRequestHandler):
             pieces: list[str] = []
             state = {"stopped": False}
 
+            prefill_cb, prefill_clear = _make_prefill_cb(len(tokens))
+            first_token = [True]
+
             def on_token(token_id, piece, info):
+                if first_token[0]:
+                    first_token[0] = False
+                    prefill_clear()
                 pieces.append(piece)
                 for s in stops:
                     if s and s in "".join(pieces):
@@ -1305,7 +1363,8 @@ class Handler(BaseHTTPRequestHandler):
                 tokens, on_token, temperature=opts["temperature"],
                 top_p=opts["top_p"], top_k=opts["top_k"], seed=opts["seed"],
                 max_tokens=opts["max_tokens"],
-                stop_tokens=slot.stop_tokens or None)
+                stop_tokens=slot.stop_tokens or None,
+                prefill_cb=prefill_cb)
 
         text = "".join(pieces)
         for s in stops:

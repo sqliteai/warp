@@ -38,10 +38,27 @@ sys.path.insert(0, str(REPO))
 
 from serve import xtml                                      # noqa: E402
 from serve.engine import EngineError, WASTE_E_IO            # noqa: E402
-from serve.server import serve                              # noqa: E402
+from serve.server import _make_prefill_cb, serve             # noqa: E402
 from tests.serve.fake_engine import (FakeEngine, LINEAR_MARKERS,  # noqa: E402
                                      MARKERS,                     # noqa: E402
                                      reply_plain, reply_tool_call)
+
+
+class TestPrefillProgress(unittest.TestCase):
+    def test_speed_uses_cumulative_engine_time(self):
+        callback, _ = _make_prefill_cb(4)
+        output = io.StringIO()
+        with contextlib.redirect_stderr(output):
+            callback(1, 4, 0)
+            callback(2, 4, 1000)
+            callback(4, 4, 1000)
+
+        lines = output.getvalue().split("\r")[1:]
+        self.assertIn("1/4 tokens", lines[0])
+        self.assertNotIn("t/s", lines[0])
+        self.assertNotIn("ETA", lines[0])
+        self.assertIn("2/4 tokens  2 t/s  ETA 1s", lines[1])
+        self.assertIn("4/4 tokens  2 t/s", lines[2])
 
 
 class ServerTestCase(unittest.TestCase):
